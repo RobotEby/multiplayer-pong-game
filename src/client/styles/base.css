@@ -1,0 +1,117 @@
+@font-face {
+  font-family: "Silkscreen";
+  src: url("/assets/fonts/Silkscreen-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  --white: #fff;
+  --dim: #bdbdbd;
+  --muted: #8a8a8a;
+  --black: #000;
+  --glow: 0 0 0.06em rgb(255 255 255 / 0.7), 0 0 0.45em rgb(255 255 255 / 0.22);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 7' shape-rendering='crispEdges'%3E%3Cpath fill='%23fff' d='M0 0h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1H0z'/%3E%3C/svg%3E");
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  background: var(--black);
+  color: var(--white);
+  font-family: "Silkscreen", ui-monospace, monospace;
+  -webkit-font-smoothing: none;
+}
+
+body {
+  margin: 0;
+}
+
+button {
+  position: relative;
+  min-height: 44px;
+  padding: 0.2em 0.6em;
+  border: 0;
+  background: none;
+  color: var(--white);
+  font: inherit;
+  text-transform: uppercase;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus {
+  outline: none;
+}
+
+@media (forced-colors: active) {
+  button:focus {
+    outline: 2px solid;
+  }
+}
+
+.crt,
+.crt::before,
+.crt::after {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.crt {
+  z-index: 1;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 2px,
+    rgb(0 0 0 / 0.25) 2px 3px
+  );
+}
+
+.crt::before {
+  content: "";
+  inset: -50%;
+  background: var(--grain);
+  opacity: 0.06;
+  animation: grain 0.6s steps(4) infinite;
+}
+
+.crt::after {
+  content: "";
+  background: radial-gradient(
+    ellipse at center,
+    transparent 55%,
+    rgb(0 0 0 / 0.65) 100%
+  );
+}
+
+@keyframes grain {
+  0% {
+    transform: translate(0, 0);
+  }
+  25% {
+    transform: translate(-7%, 4%);
+  }
+  50% {
+    transform: translate(5%, -6%);
+  }
+  75% {
+    transform: translate(-3%, -2%);
+  }
+}
+
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
