@@ -1,0 +1,29 @@
+{
+  "name": "multiplayer-pong-game",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run dev:client & npm run dev:server",
+    "dev:client": "vite",
+    "dev:server": "node --watch src/server/server.ts",
+    "typecheck": "npm run typecheck:client && npm run typecheck:server",
+    "typecheck:client": "tsc -p src/client",
+    "typecheck:server": "tsc -p src/server --noEmit",
+    "build": "npm run build:client && npm run build:server",
+    "build:client": "tsc -p src/client && vite build",
+    "build:server": "tsc -p src/server",
+    "start": "node dist/server/server.js",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}
