@@ -5,7 +5,10 @@ import "./styles/menu.css";
 import { createSfx } from "./audio/sfx.ts";
 import { initMenu } from "./ui/menu.ts";
 
-const stored = localStorage.getItem("pong.reduceMotion");
+let stored: string | null = null;
+try {
+  stored = localStorage.getItem("pong.reduceMotion");
+} catch {}
 const reduceMotion =
   stored === null
     ? matchMedia("(prefers-reduced-motion: reduce)").matches
