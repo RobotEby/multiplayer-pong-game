@@ -36,7 +36,10 @@ export type Sfx = ReturnType<typeof createSfx>;
 
 export function createSfx() {
   let ctx: AudioContext | null = null;
-  const muted = localStorage.getItem(MUTED_KEY) === "1";
+  let muted = false;
+  try {
+    muted = localStorage.getItem(MUTED_KEY) === "1";
+  } catch {}
   const lastPlayed: Partial<Record<SoundName, number>> = {};
 
   const unlock = () => {

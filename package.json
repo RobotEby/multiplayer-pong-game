@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run dev:client & npm run dev:server",
+    "dev": "concurrently -k -n client,server \"npm:dev:client\" \"npm:dev:server\"",
     "dev:client": "vite",
     "dev:server": "node --watch src/server/server.ts",
     "typecheck": "npm run typecheck:client && npm run typecheck:server",
@@ -14,7 +14,8 @@
     "build:client": "tsc -p src/client && vite build",
     "build:server": "tsc -p src/server",
     "start": "node dist/server/server.js",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "npm run build:client && vitest run"
   },
   "dependencies": {
     "express": "^5.3.0",
@@ -23,7 +24,14 @@
   "devDependencies": {
     "@types/express": "^5.0.6",
     "@types/node": "^24.19.4",
+    "concurrently": "^10.1.0",
+    "jsdom": "^31.0.1",
+    "socket.io-client": "^7.2.0",
     "typescript": "^7.0.2",
-    "vite": "^8.4.0"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": "^24.15.0"
   }
 }

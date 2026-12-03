@@ -11,7 +11,7 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
   const buttons = [...nav.querySelectorAll("button")];
 
   let started = false;
-  let armed = false;
+  let armed = true;
   let silentFocus = false;
 
   const reduced = () =>
@@ -75,24 +75,11 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
   document.addEventListener("keydown", (e) => {
     if (!started && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
+      armed = false;
       start();
     }
   });
-
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (!nav.inert && !e.repeat) armed = true;
-    },
-    true,
-  );
-  document.addEventListener(
-    "pointerdown",
-    () => {
-      if (!nav.inert) armed = true;
-    },
-    true,
-  );
+  document.addEventListener("keyup", () => setTimeout(() => (armed = true)));
 
   nav.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -114,7 +101,7 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
 
   nav.addEventListener("click", (e) => {
     const btn = (e.target as Element).closest("button");
-    if (!btn || !armed) return;
+    if (!btn || nav.inert || !armed) return;
     if (btn !== document.activeElement) focusSilently(btn);
     restartClass(btn, "pressed");
     sfx.play("confirm");
