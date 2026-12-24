@@ -6,7 +6,6 @@
   justify-content: center;
   gap: clamp(0.25rem, 2vh, 1rem);
   padding: 1.5rem 1rem 14vh;
-  user-select: none;
   cursor: pointer;
 }
 
