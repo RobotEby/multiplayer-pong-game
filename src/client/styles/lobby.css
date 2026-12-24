@@ -1,0 +1,344 @@
+.screen[data-screen="lobby"] {
+  display: grid;
+  place-content: center;
+  padding: 0;
+  overflow: clip;
+  cursor: default;
+}
+
+:is([data-screen="lobby"], [data-screen="join"], [data-screen="loading"])
+  .title {
+  display: none;
+}
+
+:is([data-screen="lobby"], [data-screen="join"], [data-screen="loading"])
+  ~ .crt::after {
+  opacity: 0.3;
+}
+
+#lobby {
+  --u: min(100vw / 1708, 100dvh / 1216);
+  position: relative;
+  width: calc(1708 * var(--u));
+  height: calc(1216 * var(--u));
+  font-size: calc(48 * var(--u));
+  line-height: 1.2;
+  outline: none;
+}
+
+#lobby .placed {
+  position: absolute;
+  left: calc(var(--x) * var(--u));
+  top: calc(var(--y) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: calc(var(--h) * var(--u));
+  min-height: 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-width: max(1px, 3 * var(--u));
+}
+
+.panel {
+  border: solid var(--white);
+  background: var(--black);
+}
+
+#lobby .banner {
+  justify-content: flex-start;
+  padding: 0 calc(24 * var(--u));
+  font-size: calc(60 * var(--u));
+  font-weight: normal;
+  text-shadow: var(--glow);
+}
+
+#lobby .invite {
+  justify-content: space-between;
+  padding: 0 calc(16 * var(--u)) calc(30 * var(--u));
+  font-size: calc(30 * var(--u));
+}
+
+#lobby #copy-status {
+  justify-content: flex-start;
+  font-size: calc(24 * var(--u));
+}
+
+#lobby #notice {
+  font-size: calc(40 * var(--u));
+  text-align: center;
+}
+
+#lobby .btn {
+  padding: 0 calc(32 * var(--u));
+}
+
+#lobby #leave {
+  justify-content: flex-start;
+}
+
+#leave::before {
+  clip-path: polygon(
+    3% 2%,
+    22% 0,
+    45% 4%,
+    64% 1%,
+    78% 3%,
+    81% 14%,
+    80% 26%,
+    83% 38%,
+    87% 45%,
+    91% 52%,
+    96% 61%,
+    98% 66%,
+    99% 78%,
+    98% 97%,
+    74% 99%,
+    48% 97%,
+    25% 100%,
+    4% 98%,
+    5% 80%,
+    3% 64%,
+    0 52%,
+    2% 38%,
+    1% 20%
+  );
+}
+
+#ready::before {
+  clip-path: polygon(
+    0 4%,
+    18% 1%,
+    41% 4%,
+    72% 0,
+    95% 5%,
+    97% 15%,
+    95% 24%,
+    98% 38%,
+    97% 52%,
+    99% 66%,
+    98% 77%,
+    100% 97%,
+    81% 100%,
+    55% 97%,
+    32% 99%,
+    10% 96%,
+    8% 84%,
+    9% 68%,
+    6% 52%,
+    5% 38%,
+    2% 25%
+  );
+}
+
+#lobby #start {
+  justify-content: flex-end;
+}
+
+#start::before {
+  clip-path: polygon(
+    0 1%,
+    26% 3%,
+    53% 0,
+    79% 3%,
+    100% 4%,
+    99% 22%,
+    100% 41%,
+    99% 60%,
+    100% 72%,
+    98% 86%,
+    98% 98%,
+    70% 100%,
+    43% 97%,
+    21% 100%,
+    7% 98%,
+    6% 86%,
+    5% 74%,
+    3% 60%,
+    2% 45%,
+    1% 24%
+  );
+}
+
+#lobby.guest .host-only {
+  display: none;
+}
+
+#lobby.guest .banner {
+  left: calc(50% - var(--w) * var(--u) / 2);
+  justify-content: center;
+}
+
+#lobby.guest :is(.card:first-child, #leave) {
+  left: calc(50% - 25vw - var(--w) * var(--u) / 2);
+}
+
+#lobby.guest :is(.card:last-child, #ready) {
+  left: calc(50% + 25vw - var(--w) * var(--u) / 2);
+}
+
+#lobby:not(.guest, .versus) .vs {
+  display: none;
+}
+
+#lobby.versus > :not(.cards, .vs, #leave),
+#lobby.versus .status {
+  display: none;
+}
+
+#lobby.versus .card {
+  --side: -1;
+  left: calc(97 * var(--u));
+  animation: collide 900ms backwards;
+}
+
+#lobby.versus .card:last-child {
+  --side: 1;
+  left: calc(954 * var(--u));
+}
+
+#lobby.versus .vs {
+  animation: versus-in 300ms 900ms var(--ease-out) backwards;
+}
+
+#lobby.versus #leave {
+  left: calc(50% - var(--w) * var(--u) / 2);
+  animation: versus-in 200ms 1200ms backwards;
+}
+
+@keyframes collide {
+  from {
+    translate: calc(var(--side) * 50vw);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  66.7% {
+    translate: calc(var(--side) * -100 * var(--u));
+    animation-timing-function: var(--ease-out);
+  }
+}
+
+@keyframes versus-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+
+#lobby svg {
+  flex: none;
+  width: calc(52 * var(--u));
+}
+
+#lobby .vs svg {
+  width: calc(178 * var(--u));
+  overflow: visible;
+  fill: var(--white);
+  stroke: var(--black);
+  stroke-width: 4;
+  paint-order: stroke;
+  filter: drop-shadow(calc(5 * var(--u)) calc(6 * var(--u)) 0 var(--muted));
+}
+
+.cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#lobby .card {
+  justify-content: flex-start;
+  gap: calc(26 * var(--u));
+  padding: calc(54 * var(--u)) calc(26 * var(--u)) 0;
+}
+
+#lobby .card.empty {
+  justify-content: center;
+  text-align: center;
+}
+
+.card p {
+  margin: 0;
+}
+
+.card .role {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(54 * var(--u));
+  background: var(--white);
+  color: var(--black);
+  font-size: calc(40 * var(--u));
+  line-height: calc(54 * var(--u));
+  text-align: center;
+}
+
+.avatar {
+  height: calc(240 * var(--u));
+}
+
+.empty .avatar {
+  display: none;
+}
+
+.status {
+  color: var(--dim);
+}
+
+#modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 0.75);
+  font-size: clamp(1rem, 2.2vw, 1.75rem);
+  text-align: center;
+  outline: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 200ms ease-out,
+    visibility 0s 200ms;
+}
+
+#modal.open {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+#modal .panel {
+  width: min(100%, 24em);
+  padding-bottom: 1.5em;
+  transform: scale(0.85);
+  transition: transform 200ms var(--ease-out);
+}
+
+#modal.open .panel {
+  transform: none;
+}
+
+#modal h2 {
+  margin: 0;
+  padding: 0.3em 0.5em;
+  background: var(--white);
+  color: var(--black);
+  font-size: 1em;
+  font-weight: normal;
+}
+
+#modal p {
+  margin: 1.2em 1em;
+}
+
+#modal-countdown {
+  font-size: 2.5em;
+  line-height: 1;
+}
+
+#modal-countdown:empty {
+  display: none;
+}
+
+#modal .btn {
+  padding: 0.4em 1.2em;
+}

@@ -6,7 +6,6 @@
   justify-content: center;
   gap: clamp(0.25rem, 2vh, 1rem);
   padding: 1.5rem 1rem 14vh;
-  user-select: none;
   cursor: pointer;
 }
 
@@ -14,6 +13,10 @@
   gap: clamp(1rem, 6vh, 3.5rem);
   padding-bottom: 2.5rem;
   cursor: default;
+}
+
+.returning [data-screen="opening"] > * {
+  display: none;
 }
 
 .title {

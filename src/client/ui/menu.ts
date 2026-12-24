@@ -4,7 +4,11 @@ const FADE_MS = 180;
 const MOVE_MS = 450;
 const REVEAL_MS = 620;
 
-export function initMenu(screen: HTMLElement, sfx: Sfx) {
+export function initMenu(
+  screen: HTMLElement,
+  sfx: Sfx,
+  onSelect: (mode: string) => void,
+) {
   const title = screen.querySelector<HTMLElement>(".title")!;
   const pressStart = screen.querySelector<HTMLButtonElement>(".press-start")!;
   const nav = screen.querySelector<HTMLElement>("#modes")!;
@@ -13,6 +17,8 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
   let started = false;
   let armed = true;
   let silentFocus = false;
+
+  const canStart = () => !started && screen.dataset.screen === "opening";
 
   const reduced = () =>
     document.documentElement.classList.contains("reduce-motion");
@@ -30,7 +36,7 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
   }
 
   function start() {
-    if (started) return;
+    if (!canStart()) return;
     started = true;
     sfx.play("start");
     if (reduced()) return showMenu();
@@ -73,7 +79,7 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
 
   screen.addEventListener("click", start);
   document.addEventListener("keydown", (e) => {
-    if (!started && (e.key === "Enter" || e.key === " ")) {
+    if (canStart() && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
       armed = false;
       start();
@@ -105,6 +111,7 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
     if (btn !== document.activeElement) focusSilently(btn);
     restartClass(btn, "pressed");
     sfx.play("confirm");
+    onSelect(btn.value);
   });
 
   nav.addEventListener("animationend", (e) => {
@@ -112,6 +119,6 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
   });
 
   document.addEventListener("mousedown", (e) => {
-    if (!(e.target as Element).closest("button")) e.preventDefault();
+    if (!(e.target as Element).closest("button, input")) e.preventDefault();
   });
 }
