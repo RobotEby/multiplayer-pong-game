@@ -222,9 +222,10 @@ test("copying sends the real code and never reveals it", async () => {
 test("a closed lobby returns to the menu with the reason", () => {
   const { handlers, socket, update } = setupLobby("guest");
   update([false, false]);
-  expect($("#lobby h1").textContent).toBe("Lobby");
+  expect($("#lobby h1").textContent?.trim()).toBe("Lobby");
   $("#leave").click();
   expect(socket.emit).toHaveBeenCalledWith("lobby:leave");
+
   handlers["lobby:closed"]!("The host left");
   expect($("#lobby").hidden).toBe(true);
   expect($(".title").textContent).toBe("PONG");
