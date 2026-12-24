@@ -29,6 +29,25 @@ const SOUNDS = {
       [1047, 0.12],
     ],
   },
+  leave: {
+    wave: "triangle",
+    gain: 0.09,
+    gap: 500,
+    notes: [
+      [880, 0.09],
+      [587, 0.16],
+    ],
+  },
+  drop: {
+    wave: "square",
+    gain: 0.035,
+    gap: 500,
+    notes: [
+      [440, 0.1],
+      [330, 0.1],
+      [196, 0.24],
+    ],
+  },
 } satisfies Record<string, Sound>;
 
 export type SoundName = keyof typeof SOUNDS;
