@@ -18,6 +18,8 @@ export function initMenu(
   let armed = true;
   let silentFocus = false;
 
+  const canStart = () => !started && screen.dataset.screen === "opening";
+
   const reduced = () =>
     document.documentElement.classList.contains("reduce-motion");
 
@@ -34,7 +36,7 @@ export function initMenu(
   }
 
   function start() {
-    if (started) return;
+    if (!canStart()) return;
     started = true;
     sfx.play("start");
     if (reduced()) return showMenu();
@@ -77,7 +79,7 @@ export function initMenu(
 
   screen.addEventListener("click", start);
   document.addEventListener("keydown", (e) => {
-    if (!started && (e.key === "Enter" || e.key === " ")) {
+    if (canStart() && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
       armed = false;
       start();
@@ -95,7 +97,6 @@ export function initMenu(
 
   nav.addEventListener("pointerover", (e) => {
     if (e.pointerType === "touch") return;
-    if (document.activeElement instanceof HTMLInputElement) return;
     const btn = (e.target as Element).closest("button");
     if (btn && btn !== document.activeElement) btn.focus();
   });
