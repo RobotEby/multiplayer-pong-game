@@ -2,14 +2,17 @@
   display: grid;
   place-content: center;
   padding: 0;
+  overflow: clip;
   cursor: default;
 }
 
-[data-screen="lobby"] .title {
+:is([data-screen="lobby"], [data-screen="join"], [data-screen="loading"])
+  .title {
   display: none;
 }
 
-[data-screen="lobby"] ~ .crt::after {
+:is([data-screen="lobby"], [data-screen="join"], [data-screen="loading"])
+  ~ .crt::after {
   opacity: 0.3;
 }
 
@@ -59,6 +62,11 @@
 #lobby #copy-status {
   justify-content: flex-start;
   font-size: calc(24 * var(--u));
+}
+
+#lobby #notice {
+  font-size: calc(40 * var(--u));
+  text-align: center;
 }
 
 #lobby .btn {
@@ -123,8 +131,7 @@
   );
 }
 
-#lobby #start,
-#lobby #start-status {
+#lobby #start {
   justify-content: flex-end;
 }
 
@@ -153,9 +160,83 @@
   );
 }
 
+#lobby.guest .host-only {
+  display: none;
+}
+
+#lobby.guest .banner {
+  left: calc(50% - var(--w) * var(--u) / 2);
+  justify-content: center;
+}
+
+#lobby.guest :is(.card:first-child, #leave) {
+  left: calc(50% - 25vw - var(--w) * var(--u) / 2);
+}
+
+#lobby.guest :is(.card:last-child, #ready) {
+  left: calc(50% + 25vw - var(--w) * var(--u) / 2);
+}
+
+#lobby:not(.guest, .versus) .vs {
+  display: none;
+}
+
+#lobby.versus > :not(.cards, .vs, #leave),
+#lobby.versus .status {
+  display: none;
+}
+
+#lobby.versus .card {
+  --side: -1;
+  left: calc(97 * var(--u));
+  animation: collide 900ms backwards;
+}
+
+#lobby.versus .card:last-child {
+  --side: 1;
+  left: calc(954 * var(--u));
+}
+
+#lobby.versus .vs {
+  animation: versus-in 300ms 900ms var(--ease-out) backwards;
+}
+
+#lobby.versus #leave {
+  left: calc(50% - var(--w) * var(--u) / 2);
+  animation: versus-in 200ms 1200ms backwards;
+}
+
+@keyframes collide {
+  from {
+    translate: calc(var(--side) * 50vw);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.6);
+  }
+  66.7% {
+    translate: calc(var(--side) * -100 * var(--u));
+    animation-timing-function: var(--ease-out);
+  }
+}
+
+@keyframes versus-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+
 #lobby svg {
   flex: none;
   width: calc(52 * var(--u));
+}
+
+#lobby .vs svg {
+  width: calc(178 * var(--u));
+  overflow: visible;
+  fill: var(--white);
+  stroke: var(--black);
+  stroke-width: 4;
+  paint-order: stroke;
+  filter: drop-shadow(calc(5 * var(--u)) calc(6 * var(--u)) 0 var(--muted));
 }
 
 .cards {
@@ -168,6 +249,11 @@
   justify-content: flex-start;
   gap: calc(26 * var(--u));
   padding: calc(54 * var(--u)) calc(26 * var(--u)) 0;
+}
+
+#lobby .card.empty {
+  justify-content: center;
+  text-align: center;
 }
 
 .card p {
@@ -195,4 +281,64 @@
 
 .status {
   color: var(--dim);
+}
+
+#modal {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(0 0 0 / 0.75);
+  font-size: clamp(1rem, 2.2vw, 1.75rem);
+  text-align: center;
+  outline: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 200ms ease-out,
+    visibility 0s 200ms;
+}
+
+#modal.open {
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+#modal .panel {
+  width: min(100%, 24em);
+  padding-bottom: 1.5em;
+  transform: scale(0.85);
+  transition: transform 200ms var(--ease-out);
+}
+
+#modal.open .panel {
+  transform: none;
+}
+
+#modal h2 {
+  margin: 0;
+  padding: 0.3em 0.5em;
+  background: var(--white);
+  color: var(--black);
+  font-size: 1em;
+  font-weight: normal;
+}
+
+#modal p {
+  margin: 1.2em 1em;
+}
+
+#modal-countdown {
+  font-size: 2.5em;
+  line-height: 1;
+}
+
+#modal-countdown:empty {
+  display: none;
+}
+
+#modal .btn {
+  padding: 0.4em 1.2em;
 }
