@@ -15,6 +15,10 @@
   cursor: default;
 }
 
+.returning [data-screen="opening"] > * {
+  display: none;
+}
+
 .title {
   margin: 0;
   font-size: clamp(3rem, min(17vw, 20vh), 9rem);
