@@ -20,14 +20,175 @@
       <nav id="modes" aria-label="Game mode" hidden inert>
         <ul>
           <li style="--i: 0">
-            <button type="button">Single-player</button>
+            <button type="button" value="create">Create Game</button>
           </li>
           <li style="--i: 1">
-            <button type="button">Multiplayer</button>
+            <button type="button" value="join">Join Game</button>
           </li>
         </ul>
         <p class="menu-hint" id="menu-hint" aria-live="polite"></p>
       </nav>
+
+      <form id="join" autocomplete="off" hidden>
+        <label for="join-code">Invite code</label>
+        <input
+          id="join-code"
+          inputmode="numeric"
+          maxlength="6"
+          spellcheck="false"
+          required
+        />
+        <button type="submit" class="btn">Join</button>
+      </form>
+
+      <section id="lobby" aria-label="Lobby" tabindex="-1" hidden>
+        <h1
+          class="banner panel placed"
+          style="--x: 75; --y: 80; --w: 1063; --h: 98"
+        >
+          Lobby
+        </h1>
+
+        <p
+          class="invite panel placed"
+          style="--x: 1169; --y: 75; --w: 480; --h: 114"
+        >
+          Invite Code: <span id="invite-code"></span>
+        </p>
+        <span
+          id="copy-status"
+          class="placed"
+          role="status"
+          style="--x: 1189; --y: 146; --w: 178; --h: 36"
+        ></span>
+        <button
+          type="button"
+          class="btn placed"
+          id="copy-code"
+          aria-label="Copy code"
+          title="Copy code"
+          style="--x: 1370; --y: 155; --w: 116; --h: 86"
+        >
+          <svg
+            viewBox="0 0 13 13"
+            fill="currentColor"
+            shape-rendering="crispEdges"
+            aria-hidden="true"
+          >
+            <path
+              fill-rule="evenodd"
+              d="M0 0h8v4H7V1H1v6h3v1H0zM5 5h8v8H5zM6 6v6h6V6z"
+            />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="btn placed"
+          id="mask-code"
+          aria-label="Show code"
+          title="Show code"
+          style="--x: 1512; --y: 163; --w: 112; --h: 78"
+        >
+          <svg
+            viewBox="0 0 13 13"
+            fill="currentColor"
+            shape-rendering="crispEdges"
+            aria-hidden="true"
+          >
+            <path
+              class="eye"
+              d="M4 2h5v1h-5zM2 3h2v1h-2zM9 3h2v1h-2zM1 4h1v1h-1zM11 4h1v1h-1zM0 5h1v1h-1zM5 5h3v1h-3zM12 5h1v1h-1zM0 6h1v1h-1zM5 6h3v1h-3zM12 6h1v1h-1zM0 7h1v1h-1zM5 7h3v1h-3zM12 7h1v1h-1zM1 8h1v1h-1zM11 8h1v1h-1zM2 9h2v1h-2zM9 9h2v1h-2zM4 10h5v1h-5z"
+            />
+            <path
+              class="eye-crossed"
+              d="M0 0h2v1h-2zM1 1h2v1h-2zM2 2h2v1h-2zM6 2h3v1h-3zM3 3h2v1h-2zM9 3h2v1h-2zM1 4h1v1h-1zM4 4h2v1h-2zM11 4h1v1h-1zM0 5h1v1h-1zM5 5h2v1h-2zM12 5h1v1h-1zM0 6h1v1h-1zM6 6h2v1h-2zM12 6h1v1h-1zM0 7h1v1h-1zM7 7h2v1h-2zM12 7h1v1h-1zM1 8h1v1h-1zM8 8h2v1h-2zM2 9h2v1h-2zM9 9h2v1h-2zM4 10h4v1h-4zM10 10h2v1h-2zM11 11h2v1h-2zM12 12h1v1h-1z"
+              hidden
+            />
+          </svg>
+        </button>
+
+        <div
+          class="panel placed"
+          role="img"
+          aria-label="Host"
+          style="--x: 75; --y: 527; --w: 90; --h: 68"
+        >
+          <svg
+            viewBox="0 0 9 7"
+            fill="currentColor"
+            shape-rendering="crispEdges"
+            aria-hidden="true"
+          >
+            <path d="M0 1h1v1h1v1h1V2h1V0h1v2h1v1h1V2h1V1h1v4H0zM0 6h9v1H0z" />
+          </svg>
+        </div>
+        <button
+          type="button"
+          class="btn placed"
+          id="kick"
+          aria-label="Kick Player 2"
+          title="Kick Player 2"
+          style="--x: 914; --y: 527; --w: 78; --h: 68"
+        >
+          X
+        </button>
+
+        <ul class="cards" aria-live="polite">
+          <li
+            class="card panel placed"
+            style="--x: 165; --y: 467; --w: 657; --h: 352"
+          >
+            <p class="role">Host</p>
+            <img class="avatar" src="/assets/player-avatar.svg" alt="" />
+            <div>
+              <p class="name"></p>
+              <p class="status"></p>
+            </div>
+          </li>
+          <li
+            class="card panel placed"
+            style="--x: 992; --y: 467; --w: 657; --h: 352"
+          >
+            <p class="role">Guest</p>
+            <img class="avatar" src="/assets/player-avatar.svg" alt="" />
+            <div>
+              <p class="name"></p>
+              <p class="status"></p>
+            </div>
+          </li>
+        </ul>
+
+        <button
+          type="button"
+          class="btn placed"
+          id="leave"
+          style="--x: 73; --y: 1045; --w: 308; --h: 110"
+        >
+          Leave
+        </button>
+        <button
+          type="button"
+          class="btn placed"
+          id="ready"
+          style="--x: 673; --y: 1045; --w: 356; --h: 110"
+        >
+          Ready
+        </button>
+        <p
+          id="start-status"
+          class="placed"
+          aria-live="polite"
+          style="--x: 1170; --y: 1045; --w: 467; --h: 110"
+        ></p>
+        <button
+          type="button"
+          class="btn placed"
+          id="start"
+          style="--x: 1170; --y: 1045; --w: 467; --h: 110"
+        >
+          Start
+        </button>
+      </section>
     </main>
 
     <div class="crt" aria-hidden="true"></div>
