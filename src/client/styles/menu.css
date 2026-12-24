@@ -49,10 +49,30 @@
 .menu-hint {
   min-height: 1.6em;
   margin: 1rem 0 0;
-  color: var(--muted);
-  font-size: clamp(0.7rem, 2.5vw, 0.9rem);
+  color: var(--white);
+  font-size: clamp(1rem, 2.5vw, 1.25rem);
   text-align: center;
   text-transform: uppercase;
+}
+
+#join {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  font-size: clamp(1rem, 3vw, 1.75rem);
+}
+
+#join-code {
+  width: 8em;
+  min-height: 44px;
+  padding: 0.2em 0.4em;
+  border: 2px solid var(--white);
+  border-radius: 0;
+  background: var(--black);
+  color: var(--white);
+  font: inherit;
 }
 
 @keyframes menu-in {
