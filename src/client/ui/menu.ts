@@ -4,7 +4,11 @@ const FADE_MS = 180;
 const MOVE_MS = 450;
 const REVEAL_MS = 620;
 
-export function initMenu(screen: HTMLElement, sfx: Sfx) {
+export function initMenu(
+  screen: HTMLElement,
+  sfx: Sfx,
+  onSelect: (mode: string) => void,
+) {
   const title = screen.querySelector<HTMLElement>(".title")!;
   const pressStart = screen.querySelector<HTMLButtonElement>(".press-start")!;
   const nav = screen.querySelector<HTMLElement>("#modes")!;
@@ -91,6 +95,7 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
 
   nav.addEventListener("pointerover", (e) => {
     if (e.pointerType === "touch") return;
+    if (document.activeElement instanceof HTMLInputElement) return;
     const btn = (e.target as Element).closest("button");
     if (btn && btn !== document.activeElement) btn.focus();
   });
@@ -105,6 +110,7 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
     if (btn !== document.activeElement) focusSilently(btn);
     restartClass(btn, "pressed");
     sfx.play("confirm");
+    onSelect(btn.value);
   });
 
   nav.addEventListener("animationend", (e) => {
@@ -112,6 +118,6 @@ export function initMenu(screen: HTMLElement, sfx: Sfx) {
   });
 
   document.addEventListener("mousedown", (e) => {
-    if (!(e.target as Element).closest("button")) e.preventDefault();
+    if (!(e.target as Element).closest("button, input")) e.preventDefault();
   });
 }
