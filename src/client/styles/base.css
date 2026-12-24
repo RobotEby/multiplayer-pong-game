@@ -30,6 +30,8 @@ html {
   color: var(--white);
   font-family: "Silkscreen", ui-monospace, monospace;
   -webkit-font-smoothing: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 body {
@@ -58,6 +60,84 @@ button:focus {
   button:focus {
     outline: 2px solid;
   }
+}
+
+.btn {
+  isolation: isolate;
+  color: var(--black);
+}
+
+.btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    var(--grain),
+    linear-gradient(
+      157deg,
+      transparent 21%,
+      #88888888 22%,
+      #fff 24%,
+      transparent 33%
+    ),
+    linear-gradient(
+      28deg,
+      transparent 58%,
+      #fff 66%,
+      #88888877 67%,
+      transparent 72%
+    ),
+    linear-gradient(98deg, #88888855, transparent 12% 82%, #88888866), #f4f4f4;
+  background-blend-mode: soft-light, normal;
+  clip-path: polygon(
+    3% 4%,
+    24% 0,
+    52% 5%,
+    78% 1%,
+    95% 6%,
+    94% 28%,
+    97% 45%,
+    95% 63%,
+    99% 80%,
+    98% 97%,
+    71% 100%,
+    44% 95%,
+    20% 99%,
+    6% 94%,
+    7% 71%,
+    3% 52%,
+    6% 30%
+  );
+}
+
+@media (hover: hover) {
+  .btn:hover::before {
+    filter: brightness(0.86);
+  }
+}
+
+.btn:active {
+  transform: translateY(3px);
+}
+
+.btn:active::before {
+  filter: brightness(0.72);
+}
+
+.btn:disabled {
+  transform: none;
+  cursor: not-allowed;
+}
+
+.btn:disabled::before {
+  filter: brightness(0.6);
+}
+
+.btn:focus-visible,
+input:focus-visible {
+  outline: 3px solid var(--white);
+  outline-offset: 4px;
 }
 
 .crt,
