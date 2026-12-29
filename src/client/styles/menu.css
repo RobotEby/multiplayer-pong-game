@@ -1,3 +1,9 @@
+#modes {
+  grid-row: 3 / span 2;
+  display: grid;
+  grid-template-rows: subgrid;
+}
+
 #modes ul {
   list-style: none;
   margin: 0;
@@ -53,6 +59,11 @@
   font-size: clamp(1rem, 2.5vw, 1.25rem);
   text-align: center;
   text-transform: uppercase;
+}
+
+#menu-hint {
+  align-self: center;
+  margin: 0;
 }
 
 .screen:is([data-screen="join"], [data-screen="loading"]) {
