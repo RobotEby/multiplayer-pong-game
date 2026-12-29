@@ -10,8 +10,11 @@
 }
 
 .screen[data-screen="menu"] {
+  display: grid;
+  grid-template-rows: 1fr auto auto 1fr;
+  justify-items: center;
   gap: clamp(1rem, 6vh, 3.5rem);
-  padding-bottom: 2.5rem;
+  padding-block: 0 2.5rem;
   cursor: default;
 }
 
@@ -29,6 +32,7 @@
 }
 
 [data-screen="menu"] .title {
+  grid-row: 2;
   font-size: clamp(3.5rem, min(24vw, 26vh), 15rem);
 }
 
