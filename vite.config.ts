@@ -14,9 +14,16 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: "client", environment: "jsdom", include: ["test/{client,main}.test.ts"] },
+        test: {
+          name: "client",
+          environment: "jsdom",
+          include: ["test/{client,main}.test.ts"],
+        },
       },
-      { extends: true, test: { name: "server", include: ["test/server.test.ts"] } },
+      {
+        extends: true,
+        test: { name: "server", include: ["test/{server,pong}.test.ts"] },
+      },
     ],
   },
 });
