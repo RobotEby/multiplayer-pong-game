@@ -21,6 +21,7 @@
     <link rel="stylesheet" href="/src/client/styles/opening.css" />
     <link rel="stylesheet" href="/src/client/styles/menu.css" />
     <link rel="stylesheet" href="/src/client/styles/lobby.css" />
+    <link rel="stylesheet" href="/src/client/styles/game.css" />
   </head>
   <body>
     <main class="screen" data-screen="opening">
@@ -226,6 +227,23 @@
         >
           Start
         </button>
+      </section>
+
+      <section id="game" aria-label="Match" tabindex="-1" hidden>
+        <svg id="court" viewBox="0 0 1200 800" shape-rendering="crispEdges">
+          <line x1="600" y1="0" x2="600" y2="800" />
+          <text id="my-score" x="420" y="130">0</text>
+          <text id="other-score" x="780" y="130">0</text>
+          <rect id="my-paddle" x="40" y="330" width="20" height="140" />
+          <rect id="other-paddle" x="1140" y="330" width="20" height="140" />
+          <rect id="ball" x="590" y="390" width="20" height="20" />
+        </svg>
+        <div id="game-menu" role="dialog" aria-label="Match menu" hidden>
+          <button type="button" class="btn" id="game-confirm"></button>
+          <button type="button" class="btn" id="game-cancel"></button>
+        </div>
+        <p id="game-message" role="status"></p>
+        <p id="game-hint" role="status"></p>
       </section>
     </main>
 
