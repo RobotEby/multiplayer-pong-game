@@ -1,6 +1,10 @@
 import type { Socket } from "socket.io-client";
-import type { LobbyState } from "../../server/networking/lobbyState.ts";
+import type {
+  GameState,
+  LobbyState,
+} from "../../server/networking/lobbyState.ts";
 import type { Sfx } from "../audio/sfx.ts";
+import { initGame } from "./game.ts";
 import { initModal, type ModalOptions } from "./modal.ts";
 
 const SESSION_KEY = "pong.session";
@@ -11,15 +15,20 @@ const WAIT_MODAL_DELAY_MS = 2500;
 const CONNECTING_MS = 1500;
 const NOTICE_MS = 4000;
 const MATCH_LOADING_MS = 1800;
+const CARDS_COLLIDE_MS = 600;
+const VS_SHOWN_MS = 900;
 const COPY_FEEDBACK_MS = 1500;
 
+type ScreenName = "menu" | "join" | "loading" | "lobby" | "game";
+type WaitOptions = Omit<ModalOptions, "title">;
 type Player = LobbyState["players"][number];
+type Timer = ReturnType<typeof setTimeout> | undefined;
 
 export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
   const $ = <T extends HTMLElement>(s: string) => screen.querySelector<T>(s)!;
   const pressStart = $(".press-start");
   const nav = $("#modes");
-  const hint = $("#menu-hint");
+  const menuHint = $("#menu-hint");
   const joinForm = $<HTMLFormElement>("#join");
   const codeInput = $<HTMLInputElement>("#join-code");
   const joinError = $("#join-error");
@@ -33,26 +42,28 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
   const copyStatus = $("#copy-status");
   const maskButton = $<HTMLButtonElement>("#mask-code");
   const myCard = $(".card:first-child");
-  const otherCard = $(".card:last-child");
+  const opponentCard = $(".card:last-child");
   const kickButton = $<HTMLButtonElement>("#kick");
   const leaveButton = $<HTMLButtonElement>("#leave");
   const readyButton = $<HTMLButtonElement>("#ready");
   const startButton = $<HTMLButtonElement>("#start");
   const notice = $("#notice");
+  const gameEl = $("#game");
   const modal = initModal(screen);
+  const game = initGame(screen, sfx, socket);
 
   let code = "";
   let masked = true;
-  let pending: symbol | null = null;
+  let pendingRequest: symbol | null = null;
   let isHost = false;
-  let other: Player | undefined;
-  let joinTimer: ReturnType<typeof setTimeout> | undefined;
-  let startTimer: ReturnType<typeof setTimeout> | undefined;
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
-  let giveUpTimer: ReturnType<typeof setTimeout> | undefined;
-  let waitTimer: ReturnType<typeof setTimeout> | undefined;
-  let waitOptions: ModalOptions;
+  let opponent: Player | undefined;
+  let connectingTimer: Timer;
+  let introTimer: Timer;
+  let noticeTimer: Timer;
+  let copyTimer: Timer;
+  let giveUpTimer: Timer;
+  let waitTimer: Timer;
+  let waitOptions: WaitOptions;
   let waitShown = false;
   let session: string | null = null;
   try {
@@ -68,9 +79,10 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
     } catch {}
   }
 
-  function showModal(options: ModalOptions) {
+  function showWaitModal(options: WaitOptions) {
     modal.open({
       ...options,
+      title: "Connection Lost",
       onClick: () => {
         sfx.play("confirm");
         options.onClick?.();
@@ -78,13 +90,13 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
     });
   }
 
-  function openWaitModal(options: ModalOptions) {
+  function openWaitModal(options: WaitOptions) {
     waitOptions = options;
-    if (waitShown) return showModal(options);
+    if (waitShown) return showWaitModal(options);
     waitTimer ??= setTimeout(() => {
       sfx.play("drop");
       waitShown = true;
-      showModal(waitOptions);
+      showWaitModal(waitOptions);
     }, WAIT_MODAL_DELAY_MS);
   }
 
@@ -106,8 +118,8 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
     event: string,
     ...args: string[]
   ) {
-    if (pending) return;
-    const current = (pending = Symbol());
+    if (pendingRequest) return;
+    const current = (pendingRequest = Symbol());
     socket.connect();
     let error: string | null;
     try {
@@ -117,16 +129,21 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
     } catch {
       error = UNREACHABLE;
     }
-    if (pending !== current) return;
-    pending = null;
+    if (pendingRequest !== current) return;
+    pendingRequest = null;
     if (error === UNREACHABLE) cancelRequest();
     if (error) onError(error);
   }
 
   function cancelRequest() {
-    pending = null;
+    pendingRequest = null;
     socket.disconnect();
     socket.sendBuffer = [];
+  }
+
+  function showIcon(button: HTMLElement, name: string) {
+    for (const icon of button.querySelectorAll("path"))
+      icon.toggleAttribute("hidden", !icon.classList.contains(name));
   }
 
   function renderCode() {
@@ -134,14 +151,12 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
     const label = masked ? "Show code" : "Hide code";
     maskButton.title = label;
     maskButton.ariaLabel = label;
-    maskButton.querySelector(".eye")!.toggleAttribute("hidden", !masked);
-    maskButton.querySelector(".eye-crossed")!.toggleAttribute("hidden", masked);
+    showIcon(maskButton, masked ? "eye" : "eye-crossed");
   }
 
   function renderCopied(copied: boolean) {
     copyButton.ariaLabel = copied ? "Copied" : "Copy code";
-    copyButton.querySelector(".copy")!.toggleAttribute("hidden", copied);
-    copyButton.querySelector(".check")!.toggleAttribute("hidden", !copied);
+    showIcon(copyButton, copied ? "check" : "copy");
   }
 
   function renderCard(
@@ -158,110 +173,135 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
     card.querySelector(".status")!.textContent = status;
   }
 
-  function renderOther() {
-    const label = isHost ? "Player 2" : "Player 1";
-    if (joinTimer) {
-      renderCard(otherCard, undefined, label, "Player connecting...");
-    } else {
-      const name = isHost ? "Guest" : "Host";
-      renderCard(
-        otherCard,
-        other,
-        label,
-        other ? name : "Waiting for a player...",
-      );
-    }
-    kickButton.hidden = !isHost || !other || !!joinTimer;
+  function renderOpponent() {
+    const player = connectingTimer ? undefined : opponent;
+    let name = "Waiting for a player...";
+    if (connectingTimer) name = "Player connecting...";
+    else if (opponent) name = isHost ? "Guest" : "Host";
+    renderCard(opponentCard, player, isHost ? "Player 2" : "Player 1", name);
+    kickButton.hidden = !isHost || !player;
   }
 
-  function endJoin() {
-    clearTimeout(joinTimer);
-    joinTimer = undefined;
+  function stopConnecting() {
+    clearTimeout(connectingTimer);
+    connectingTimer = undefined;
   }
 
-  function showMatch() {
+  function showIntro() {
     showLoading("Starting match...");
     cancelButton.hidden = true;
-    startTimer = setTimeout(() => {
-      showLobby(code);
-      lobbyEl.classList.add("versus");
-    }, MATCH_LOADING_MS);
+    sfx.startMusic("intro");
+    introTimer = setTimeout(showVersus, MATCH_LOADING_MS);
   }
 
-  function endMatch() {
-    clearTimeout(startTimer);
-    startTimer = undefined;
+  function showVersus() {
+    showLobby();
+    lobbyEl.classList.add("versus");
+    introTimer = setTimeout(() => {
+      sfx.play("clash");
+      introTimer = setTimeout(
+        () => sfx.play("fight"),
+        VS_SHOWN_MS - CARDS_COLLIDE_MS,
+      );
+    }, CARDS_COLLIDE_MS);
+  }
+
+  function stopIntro() {
+    sfx.stopMusic();
+    clearTimeout(introTimer);
+    introTimer = undefined;
     lobbyEl.classList.remove("versus");
   }
 
   function render(state: LobbyState) {
-    const { players, starting } = state;
-    const wasAlone = screen.dataset.screen === "lobby" && !other;
+    const { players } = state;
+    code = state.code;
+    const wasAlone = screen.dataset.screen === "lobby" && !opponent;
     isHost = players[0]?.id === socket.id;
     const me = players[isHost ? 0 : 1];
-    other = players[isHost ? 1 : 0];
+    opponent = players[isHost ? 1 : 0];
 
-    if (!other) endJoin();
+    if (!opponent) stopConnecting();
     else if (wasAlone)
-      joinTimer = setTimeout(() => {
-        endJoin();
-        renderOther();
+      connectingTimer = setTimeout(() => {
+        stopConnecting();
+        renderOpponent();
       }, CONNECTING_MS);
 
+    renderPlayers(state, me);
+    renderMatchState(state, me);
+    renderConnection();
+  }
+
+  function renderPlayers({ players, starting }: LobbyState, me?: Player) {
     lobbyEl.classList.toggle("guest", !isHost && !starting);
     renderCard(myCard, me, isHost ? "Player 1" : "Player 2", "You");
-    renderOther();
+    renderOpponent();
     readyButton.textContent = me?.ready ? "Cancel" : "Ready";
     readyButton.disabled = starting;
     startButton.hidden = !isHost || starting;
     startButton.disabled = players.length < 2 || !players.every((p) => p.ready);
+  }
 
+  function renderMatchState({ starting, rematch }: LobbyState, me?: Player) {
     if (starting) {
-      if (!startTimer) showMatch();
+      if (!introTimer && gameEl.hidden) showIntro();
+    } else if (rematch && game.isOver()) {
+      game.setAnswers(!!me?.ready, !!opponent?.ready);
     } else {
-      endMatch();
-      if (screen.dataset.screen !== "lobby") showLobby(state.code);
-    }
-
-    clearTimeout(giveUpTimer);
-    if (other && other.reconnectMs !== null) {
-      const who = isHost ? "Player 2" : "Host";
-      openWaitModal({
-        title: "Connection Lost",
-        message: `${who} lost connection. Reconnecting...`,
-        deadline: performance.now() + other.reconnectMs,
-        button: isHost ? "Remove" : "Leave",
-        onClick: () => socket.emit(isHost ? "lobby:kick" : "lobby:leave"),
-      });
-    } else {
-      const wasShown = waitShown;
-      closeModal();
-      if (wasShown) lobbyEl.focus();
+      stopIntro();
+      if (screen.dataset.screen !== "lobby") showLobby();
     }
   }
 
-  function showLobby(newCode: string) {
-    pending = null;
-    code = newCode;
+  function renderConnection() {
+    clearTimeout(giveUpTimer);
+    if (opponent && opponent.reconnectMs !== null) {
+      const who = isHost ? "Player 2" : "Host";
+      openWaitModal({
+        message: `${who} lost connection. Reconnecting...`,
+        deadline: performance.now() + opponent.reconnectMs,
+        button: isHost ? "Remove" : "Leave",
+        onClick: () => socket.emit(isHost ? "lobby:kick" : "lobby:leave"),
+      });
+      return;
+    }
+    const wasShown = waitShown;
+    closeModal();
+    if (!wasShown) return;
+    if (gameEl.hidden) lobbyEl.focus();
+    else game.focus();
+  }
+
+  function showScreen(name: ScreenName) {
+    screen.dataset.screen = name;
+    pressStart.hidden = true;
+    nav.hidden = name !== "menu";
+    joinForm.hidden = name !== "join";
+    loadingEl.hidden = name !== "loading";
+    lobbyEl.hidden = name !== "lobby";
+  }
+
+  function renderGame(state: GameState) {
+    if (!gameEl.hidden && !game.isOver()) return game.receive(state);
+    stopIntro();
+    showScreen("game");
+    game.start(isHost ? 0 : 1, state);
+  }
+
+  function showLobby() {
+    game.stop();
+    pendingRequest = null;
     masked = true;
     renderCode();
-    screen.dataset.screen = "lobby";
-    pressStart.hidden = true;
-    nav.hidden = true;
-    joinForm.hidden = true;
-    loadingEl.hidden = true;
-    lobbyEl.hidden = false;
+    showScreen("lobby");
     lobbyEl.focus();
   }
 
   function showLoading(text: string) {
     loadingText.textContent = text;
-    screen.dataset.screen = "loading";
-    pressStart.hidden = true;
-    nav.hidden = true;
-    lobbyEl.hidden = true;
     cancelButton.hidden = false;
-    loadingEl.hidden = false;
+    showScreen("loading");
     loadingEl.focus();
   }
 
@@ -269,30 +309,24 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
     codeInput.value = "";
     codeInput.ariaInvalid = "false";
     joinError.textContent = "";
-    hint.textContent = "";
-    screen.dataset.screen = "join";
-    nav.hidden = true;
-    joinForm.hidden = false;
+    menuHint.textContent = "";
+    showScreen("join");
     codeInput.focus();
   }
 
   function showMenu(reason: string) {
-    screen.dataset.screen = "menu";
-    lobbyEl.hidden = true;
-    joinForm.hidden = true;
-    loadingEl.hidden = true;
-    pressStart.hidden = true;
-    nav.hidden = false;
+    game.stop();
+    showScreen("menu");
     nav.inert = false;
-    hint.textContent = reason;
+    menuHint.textContent = reason;
     nav.querySelector("button")!.focus();
   }
 
   function closeLobby(reason: string) {
     saveSession(null);
     clearTimeout(giveUpTimer);
-    endJoin();
-    endMatch();
+    stopConnecting();
+    stopIntro();
     notice.textContent = "";
     closeModal();
     showMenu(reason);
@@ -306,7 +340,13 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
     }, GIVE_UP_MS);
   }
 
+  function goBack() {
+    closeLobby("");
+    cancelRequest();
+  }
+
   socket.on("lobby", render);
+  socket.on("game", renderGame);
   socket.on("lobby:session", saveSession);
   socket.on("lobby:closed", closeLobby);
   socket.on("lobby:left", () => sfx.play("leave"));
@@ -314,7 +354,11 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
   socket.on("disconnect", () => {
     if (!session) return;
     if (code)
-      openWaitModal({ title: "Connection Lost", message: "Reconnecting..." });
+      openWaitModal({
+        message: "Reconnecting...",
+        button: "Leave",
+        onClick: goBack,
+      });
     awaitReconnect();
   });
 
@@ -341,8 +385,7 @@ export function initLobby(screen: HTMLElement, sfx: Sfx, socket: Socket) {
   for (const button of [backButton, cancelButton]) {
     button.addEventListener("click", () => {
       sfx.play("confirm");
-      closeLobby("");
-      cancelRequest();
+      goBack();
     });
   }
 
