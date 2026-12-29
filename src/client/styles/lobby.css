@@ -6,14 +6,19 @@
   cursor: default;
 }
 
-:is([data-screen="lobby"], [data-screen="join"], [data-screen="loading"])
+:is(
+  [data-screen="lobby"],
+  [data-screen="join"],
+  [data-screen="loading"],
+  [data-screen="game"]
+) {
   .title {
-  display: none;
-}
+    display: none;
+  }
 
-:is([data-screen="lobby"], [data-screen="join"], [data-screen="loading"])
   ~ .crt::after {
-  opacity: 0.3;
+    opacity: 0.3;
+  }
 }
 
 #lobby {
@@ -27,6 +32,7 @@
 }
 
 #lobby .placed {
+  --centered: calc(50% - var(--w) * var(--u) / 2);
   position: absolute;
   left: calc(var(--x) * var(--u));
   top: calc(var(--y) * var(--u));
@@ -165,16 +171,16 @@
 }
 
 #lobby.guest .banner {
-  left: calc(50% - var(--w) * var(--u) / 2);
+  left: var(--centered);
   justify-content: center;
 }
 
 #lobby.guest :is(.card:first-child, #leave) {
-  left: calc(50% - 25vw - var(--w) * var(--u) / 2);
+  left: calc(var(--centered) - 25vw);
 }
 
 #lobby.guest :is(.card:last-child, #ready) {
-  left: calc(50% + 25vw - var(--w) * var(--u) / 2);
+  left: calc(var(--centered) + 25vw);
 }
 
 #lobby:not(.guest, .versus) .vs {
@@ -202,7 +208,7 @@
 }
 
 #lobby.versus #leave {
-  left: calc(50% - var(--w) * var(--u) / 2);
+  left: var(--centered);
   animation: versus-in 200ms 1200ms backwards;
 }
 

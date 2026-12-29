@@ -1,7 +1,19 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { Server as HttpServer } from "node:http";
-import { Server } from "socket.io";
-import type { LobbyState } from "./lobbyState.ts";
+import { Server, type Socket } from "socket.io";
+import {
+  createGame,
+  pointsPlayed,
+  rules,
+  update,
+  winner,
+  type Game,
+} from "../game/pong.ts";
+import type { GameState, LobbyState } from "./lobbyState.ts";
+
+const TICK_MS = 1000 / 60;
+const MAX_TICK_MS = 100;
+const TOO_MANY_CODES = "Invalid code. Please try again in 1 minute.";
 
 const randomCode = () => String(randomInt(1_000_000)).padStart(6, "0");
 
@@ -12,17 +24,58 @@ type Player = {
   deadline: number | null;
   timer?: NodeJS.Timeout;
 };
-type Lobby = { code: string; players: Player[]; starting: boolean };
+type Lobby = {
+  code: string;
+  players: Player[];
+  starting: boolean;
+  rematch: boolean;
+  game?: Game;
+  timer?: NodeJS.Timeout;
+};
+
+const everyoneReady = ({ players }: Lobby) => players.every((p) => p.ready);
+
+function playerAddress({ handshake }: Socket) {
+  const renderHeader =
+    process.env.RENDER && handshake.headers["cf-connecting-ip"];
+  return String(renderHeader || handshake.address);
+}
 
 export function createSocketServer(
   httpServer: HttpServer,
   reconnectMs = 15_000,
+  introMs = 4500,
+  maxWrongCodes = 3,
+  wrongCodesMs = 60_000,
 ) {
   const io = new Server(httpServer, { pingInterval: 2000, pingTimeout: 3000 });
   const lobbies = new Map<string, Lobby>();
   const sessions = new Map<string, { lobby: Lobby; player: Player }>();
+  const wrongCodes = new Map<
+    string,
+    { count: number; timer?: NodeJS.Timeout }
+  >();
 
-  function broadcast({ code, players, starting }: Lobby) {
+  function addWrongCode(address: string) {
+    const wrong = wrongCodes.get(address) ?? { count: 0 };
+    wrong.count++;
+    clearTimeout(wrong.timer);
+    wrong.timer = setTimeout(
+      () => wrongCodes.delete(address),
+      wrongCodesMs,
+    ).unref();
+    wrongCodes.set(address, wrong);
+  }
+
+  const isBlocked = (address: string) =>
+    (wrongCodes.get(address)?.count ?? 0) >= maxWrongCodes;
+
+  function findLobby(code: unknown) {
+    if (typeof code === "string" && /^\d{6}$/.test(code))
+      return lobbies.get(code);
+  }
+
+  function broadcast({ code, players, starting, rematch }: Lobby) {
     const state: LobbyState = {
       code,
       players: players.map(({ id, ready, deadline }) => ({
@@ -31,13 +84,49 @@ export function createSocketServer(
         reconnectMs: deadline && Math.max(0, deadline - Date.now()),
       })),
       starting,
+      rematch,
     };
     io.to(code).emit("lobby", state);
   }
 
-  function resetReady(lobby: Lobby) {
-    for (const p of lobby.players) p.ready = false;
+  function stopMatch(lobby: Lobby) {
+    clearTimeout(lobby.timer);
+    lobby.game = undefined;
     lobby.starting = false;
+    lobby.rematch = false;
+  }
+
+  function resetLobby(lobby: Lobby) {
+    for (const p of lobby.players) p.ready = false;
+    stopMatch(lobby);
+  }
+
+  function endMatch(lobby: Lobby) {
+    resetLobby(lobby);
+    lobby.rematch = true;
+    broadcast(lobby);
+  }
+
+  function startMatch(lobby: Lobby) {
+    const game = (lobby.game = createGame());
+    lobby.rematch = false;
+    let last = performance.now();
+    lobby.timer = setInterval(() => {
+      const time = performance.now();
+      const dt = Math.min(time - last, MAX_TICK_MS) / 1000;
+      last = time;
+      if (lobby.players.some((p) => p.deadline !== null))
+        game.wait = rules.serveWait;
+      update(game, dt);
+
+      const state: GameState = { ...game, time };
+      if (winner(game) < 0) {
+        io.to(lobby.code).volatile.emit("game", state);
+        return;
+      }
+      io.to(lobby.code).emit("game", state);
+      endMatch(lobby);
+    }, TICK_MS).unref();
   }
 
   function release({ code }: Lobby, player: Player, reason: string) {
@@ -49,6 +138,16 @@ export function createSocketServer(
     socket.emit("lobby:closed", reason);
   }
 
+  function declineRematch(lobby: Lobby, decliner: Player) {
+    stopMatch(lobby);
+    lobbies.delete(lobby.code);
+    for (const p of lobby.players) {
+      const reason =
+        p === decliner ? "" : "Your opponent declined the rematch.";
+      release(lobby, p, reason);
+    }
+  }
+
   function removePlayer(
     lobby: Lobby,
     player: Player,
@@ -56,6 +155,8 @@ export function createSocketServer(
     hostReason = "The host left.",
   ) {
     const wasHost = lobby.players[0] === player;
+    const wasPlaying = !!lobby.game;
+    stopMatch(lobby);
     lobby.players = lobby.players.filter((p) => p !== player);
     release(lobby, player, reason);
     const [host] = lobby.players;
@@ -63,14 +164,15 @@ export function createSocketServer(
       lobbies.delete(lobby.code);
       return;
     }
-    lobby.starting = false;
-    if (wasHost) resetReady(lobby);
+    if (wasHost || wasPlaying) resetLobby(lobby);
     broadcast(lobby);
     if (wasHost)
       io.to(host.id).emit(
         "lobby:notice",
         `${hostReason} You are now the host.`,
       );
+    else if (wasPlaying)
+      io.to(host.id).emit("lobby:notice", "Player 2 left the match.");
   }
 
   function awaitReconnect(lobby: Lobby, player: Player) {
@@ -79,13 +181,14 @@ export function createSocketServer(
       () => removePlayer(lobby, player, "", "The host did not reconnect."),
       reconnectMs,
     ).unref();
-    resetReady(lobby);
+    if (!lobby.game) resetLobby(lobby);
     broadcast(lobby);
   }
 
   io.on("connection", (socket) => {
     console.log(`Socket connected: ${socket.id}`);
 
+    const address = playerAddress(socket);
     const session = () => sessions.get(socket.data.token);
     const hostedLobby = () => {
       const s = session();
@@ -94,7 +197,12 @@ export function createSocketServer(
 
     function enter(lobby: Lobby) {
       const token = randomUUID();
-      const player = { id: socket.id, token, ready: false, deadline: null };
+      const player: Player = {
+        id: socket.id,
+        token,
+        ready: false,
+        deadline: null,
+      };
       lobby.players.push(player);
       sessions.set(token, { lobby, player });
       socket.data.token = token;
@@ -121,7 +229,8 @@ export function createSocketServer(
       player.id = socket.id;
       socket.data.token = player.token;
       void socket.join(lobby.code);
-      resetReady(lobby);
+      if (lobby.game) lobby.game.wait = rules.serveWait;
+      else resetLobby(lobby);
       broadcast(lobby);
     }
 
@@ -139,7 +248,12 @@ export function createSocketServer(
       if (session()) return ack("You are already in a lobby");
       let code = randomCode();
       while (lobbies.has(code)) code = randomCode();
-      const lobby: Lobby = { code, players: [], starting: false };
+      const lobby: Lobby = {
+        code,
+        players: [],
+        starting: false,
+        rematch: false,
+      };
       lobbies.set(code, lobby);
       enter(lobby);
       ack(null);
@@ -148,10 +262,12 @@ export function createSocketServer(
     socket.on("lobby:join", (code: unknown, ack: unknown) => {
       if (typeof ack !== "function") return;
       if (session()) return ack("You are already in a lobby");
-      const lobby =
-        typeof code === "string" && /^\d{6}$/.test(code)
-          ? lobbies.get(code)
-          : undefined;
+      const lobby = findLobby(code);
+      if (!lobby && !isBlocked(address)) addWrongCode(address);
+      if (isBlocked(address)) {
+        socket.emit("lobby:closed", TOO_MANY_CODES);
+        return ack(TOO_MANY_CODES);
+      }
       if (!lobby) return ack("Wrong password");
       if (lobby.players.length > 1) return ack("Lobby is full");
       enter(lobby);
@@ -174,10 +290,38 @@ export function createSocketServer(
 
     socket.on("lobby:start", () => {
       const lobby = hostedLobby();
-      if (lobby?.players.length !== 2 || !lobby.players.every((p) => p.ready))
-        return;
+      if (lobby?.players.length !== 2 || !everyoneReady(lobby)) return;
+      if (lobby.starting) return;
       lobby.starting = true;
+      lobby.timer = setTimeout(() => startMatch(lobby), introMs).unref();
       broadcast(lobby);
+    });
+
+    socket.on("game:move", (target: unknown, sentAtPoint: unknown) => {
+      const s = session();
+      if (!s?.lobby.game || typeof target !== "number") return;
+      if (!Number.isFinite(target)) return;
+      const { game, players } = s.lobby;
+      const isFromEarlierPoint = sentAtPoint !== pointsPlayed(game);
+      if (isFromEarlierPoint) return;
+      game.paddles[players.indexOf(s.player)]!.target = target;
+    });
+
+    socket.on("game:rematch", (yes: unknown) => {
+      const s = session();
+      if (!s?.lobby.rematch || typeof yes !== "boolean") return;
+      const { lobby, player } = s;
+      if (!yes) return declineRematch(lobby, player);
+      player.ready = true;
+      if (everyoneReady(lobby)) {
+        lobby.starting = true;
+        startMatch(lobby);
+      }
+      broadcast(lobby);
+    });
+
+    socket.on("game:ping", (ack: unknown) => {
+      if (typeof ack === "function") ack();
     });
 
     socket.on("lobby:leave", leave);

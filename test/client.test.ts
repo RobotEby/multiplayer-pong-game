@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Socket } from "socket.io-client";
+import { createSfx } from "../src/client/audio/sfx.ts";
 import { initLobby } from "../src/client/ui/lobby.ts";
 import { initMenu } from "../src/client/ui/menu.ts";
+import type { GameState } from "../src/server/networking/lobbyState.ts";
 
 const html = readFileSync("index.html", "utf8");
 
@@ -31,9 +33,17 @@ const $ = <T extends HTMLElement>(s: string) => document.querySelector<T>(s)!;
 const modeButtons = () => [
   ...document.querySelectorAll<HTMLButtonElement>("#modes button"),
 ];
+const clickCreate = () => modeButtons()[0]!.click();
+const clickJoin = () => modeButtons()[1]!.click();
+
+const fakeSfx = () => ({
+  play: vi.fn(),
+  startMusic: vi.fn(),
+  stopMusic: vi.fn(),
+});
 
 function setup() {
-  const sfx = { play: vi.fn() };
+  const sfx = fakeSfx();
   initMenu($(".screen"), sfx, vi.fn());
   return sfx;
 }
@@ -47,7 +57,7 @@ test("a semantic click confirms without any prior pointer or key event", () => {
   const sfx = setup();
   openWithClick();
   sfx.play.mockClear();
-  modeButtons()[1]!.click();
+  clickJoin();
   expect(sfx.play).toHaveBeenCalledWith("confirm");
   expect(modeButtons()[1]!.classList.contains("pressed")).toBe(true);
 });
@@ -55,7 +65,7 @@ test("a semantic click confirms without any prior pointer or key event", () => {
 test("clicks are ignored while the transition keeps the menu inert", () => {
   const sfx = setup();
   $(".press-start").click();
-  modeButtons()[0]!.click();
+  clickCreate();
   expect(sfx.play).not.toHaveBeenCalledWith("confirm");
 });
 
@@ -94,6 +104,7 @@ function setupLobby(id: string) {
   const emitWithAck = vi.fn(async (): Promise<string | null> => null);
   const socket = {
     id,
+    connected: true,
     sendBuffer: [] as unknown[],
     connect: vi.fn(),
     disconnect: vi.fn(),
@@ -101,11 +112,16 @@ function setupLobby(id: string) {
     timeout: () => ({ emitWithAck }),
     on: (event: string, fn: () => void) => (handlers[event] = fn),
   };
-  const sfx = { play: vi.fn() };
+  const sfx = fakeSfx();
   const screen = $(".screen");
   initMenu(screen, sfx, initLobby(screen, sfx, socket as unknown as Socket));
   if (!sessionStorage.length) openWithClick();
-  const update = (ready: boolean[], starting = false, missing?: number) =>
+  const update = (
+    ready: boolean[],
+    starting = false,
+    missing?: number,
+    rematch = false,
+  ) =>
     handlers.lobby!({
       code: "048213",
       players: ready.map((r, i) => ({
@@ -114,6 +130,7 @@ function setupLobby(id: string) {
         reconnectMs: i === missing ? 15_000 : null,
       })),
       starting,
+      rematch,
     });
   return { handlers, emitWithAck, socket, sfx, update };
 }
@@ -121,13 +138,15 @@ const texts = (s: string) =>
   [...document.querySelectorAll(s)].map((el) => el.textContent);
 
 const visibleScreens = () =>
-  ["#modes", "#join", "#loading", "#lobby"].filter((s) => !$(s).hidden);
+  ["#modes", "#join", "#loading", "#lobby", "#game"].filter(
+    (s) => !$(s).hidden,
+  );
 
 test("Create Game shows the loading screen, then the lobby or the error", async () => {
   const { emitWithAck, socket, update } = setupLobby("host");
   emitWithAck.mockRejectedValueOnce(new Error("timeout"));
-  modeButtons()[0]!.click();
-  modeButtons()[0]!.click();
+  clickCreate();
+  clickCreate();
   expect(emitWithAck.mock.calls).toEqual([["lobby:create"]]);
   expect(visibleScreens()).toEqual(["#loading"]);
   expect(document.activeElement).toBe($("#loading"));
@@ -137,7 +156,7 @@ test("Create Game shows the loading screen, then the lobby or the error", async 
   expect(socket.disconnect).toHaveBeenCalled();
 
   emitWithAck.mockRejectedValueOnce(new Error("disconnected"));
-  modeButtons()[0]!.click();
+  clickCreate();
   update([false]);
   await vi.runAllTimersAsync();
   expect(visibleScreens()).toEqual(["#lobby"]);
@@ -147,7 +166,7 @@ test("Back cancels a pending create, and the next one starts at once", async () 
   const { emitWithAck, socket } = setupLobby("host");
   let answerLate = (_: string) => {};
   emitWithAck.mockReturnValueOnce(new Promise((r) => (answerLate = r)));
-  modeButtons()[0]!.click();
+  clickCreate();
   socket.sendBuffer = ["lobby:create"];
   $("#cancel").click();
   expect(visibleScreens()).toEqual(["#modes"]);
@@ -155,7 +174,7 @@ test("Back cancels a pending create, and the next one starts at once", async () 
   expect(socket.sendBuffer).toEqual([]);
 
   emitWithAck.mockReturnValueOnce(new Promise(() => {}));
-  modeButtons()[0]!.click();
+  clickCreate();
   expect(emitWithAck).toHaveBeenCalledTimes(2);
   answerLate("You are already in a lobby");
   await vi.runAllTimersAsync();
@@ -166,7 +185,7 @@ test("Join Game replaces the menu and sends only the digits", async () => {
   const { emitWithAck, update } = setupLobby("guest");
   const input = $<HTMLInputElement>("#join-code");
   const form = $<HTMLFormElement>("#join");
-  modeButtons()[1]!.click();
+  clickJoin();
   expect($("#modes").hidden).toBe(true);
   expect(form.hidden).toBe(false);
   expect(document.activeElement).toBe(input);
@@ -203,6 +222,26 @@ test("Join Game replaces the menu and sends only the digits", async () => {
   expect($("#lobby").hidden).toBe(false);
 });
 
+test("too many wrong codes return to the main menu with the reason", async () => {
+  const { emitWithAck, handlers } = setupLobby("guest");
+  const reason = "Invalid code. Please try again in 1 minute.";
+  const input = $<HTMLInputElement>("#join-code");
+  clickJoin();
+  emitWithAck.mockImplementationOnce(async () => {
+    handlers["lobby:closed"]!(reason);
+    return reason;
+  });
+  input.value = "048213";
+  $<HTMLFormElement>("#join").requestSubmit();
+  await vi.runAllTimersAsync();
+  expect(visibleScreens()).toEqual(["#modes"]);
+  expect($("#menu-hint").textContent).toBe(reason);
+
+  clickJoin();
+  expect($("#modes").hidden).toBe(true);
+  expect([input.value, $("#join-error").textContent]).toEqual(["", ""]);
+});
+
 test("Back cancels a pending join and the screen reopens empty", async () => {
   const { emitWithAck, socket } = setupLobby("guest");
   const input = $<HTMLInputElement>("#join-code");
@@ -211,7 +250,7 @@ test("Back cancels a pending join and the screen reopens empty", async () => {
     new Promise((_, reject) => (cancel = () => reject(new Error()))),
   );
   socket.disconnect.mockImplementation(() => cancel());
-  modeButtons()[1]!.click();
+  clickJoin();
   input.value = "048213";
   $<HTMLFormElement>("#join").requestSubmit();
   $("#back").click();
@@ -221,7 +260,7 @@ test("Back cancels a pending join and the screen reopens empty", async () => {
   expect($("#modes").hidden).toBe(false);
   expect($("#menu-hint").textContent).toBe("");
 
-  modeButtons()[1]!.click();
+  clickJoin();
   expect(input.value).toBe("");
   expect($("#join-error").textContent).toBe("");
 });
@@ -461,22 +500,38 @@ test("a player who leaves while connecting never gets a card", () => {
 test("an own drop waits for the server, then gives up", () => {
   const { handlers, update, socket } = setupLobby("host");
   handlers["lobby:session"]!("token");
-  update([false, false]);
+  update([false]);
   handlers.disconnect!();
   expect(modalView()[0]).toBe(false);
   vi.advanceTimersByTime(2500);
-  const view = [true, "Connection Lost", "Reconnecting...", "", ""];
+  const view = [true, "Connection Lost", "Reconnecting...", "", "Leave"];
   expect(modalView()).toEqual(view);
-  expect($("#modal button").hidden).toBe(true);
-  update([false, false]);
+  update([false]);
   expect(modalView()[0]).toBe(false);
 
   handlers.disconnect!();
-  vi.advanceTimersByTime(20_000);
+  vi.advanceTimersByTime(19_000);
+  expect(modalView()[0]).toBe(true);
+  vi.advanceTimersByTime(1000);
   expect(modalView()[0]).toBe(false);
   expect($("#menu-hint").textContent).toBe("Connection lost");
   expect(sessionStorage.getItem("pong.session")).toBeNull();
   expect(socket.disconnect).toHaveBeenCalled();
+});
+
+test("a player who lost the connection can leave without waiting", () => {
+  const { handlers, update, socket } = setupLobby("guest");
+  handlers["lobby:session"]!("token");
+  update([false, false]);
+  handlers.disconnect!();
+  vi.advanceTimersByTime(2500);
+  $("#modal button").click();
+  expect(modalView()[0]).toBe(false);
+  expect(visibleScreens()).toEqual(["#modes"]);
+  expect(socket.disconnect).toHaveBeenCalled();
+  expect(sessionStorage.getItem("pong.session")).toBeNull();
+  vi.advanceTimersByTime(400_000);
+  expect($("#menu-hint").textContent).toBe("");
 });
 
 test("a refresh restores the lobby without the start screen", () => {
@@ -501,4 +556,428 @@ test("a refresh restores the lobby without the start screen", () => {
   expect($("#modes").inert).toBe(false);
   expect(document.activeElement).toBe(modeButtons()[0]);
   expect(sessionStorage.getItem("pong.session")).toBeNull();
+});
+
+function setupMatch(id: string, first: Partial<GameState> = {}) {
+  const lobby = setupLobby(id);
+  const state = (change: Partial<GameState> = {}): GameState => ({
+    ball: { x: 600, y: 400, vx: 600, vy: 0 },
+    paddles: [
+      { y: 200, target: 200 },
+      { y: 600, target: 600 },
+    ],
+    scores: [0, 0],
+    wait: 0,
+    time: performance.now(),
+    ...change,
+  });
+  const game = (change?: Partial<GameState>) =>
+    lobby.handlers.game!(state(change));
+  lobby.update([true, true], true);
+  vi.advanceTimersByTime(4500);
+  game(first);
+  const moves = () =>
+    lobby.socket.emit.mock.calls
+      .filter(([event]) => event === "game:move")
+      .map(([, target]) => target);
+  return { ...lobby, game, moves };
+}
+const at = (s: string, axis = "y") => Number($(s).getAttribute(axis));
+const message = () => $("#game-message").textContent;
+const key = (type: string, code: string) =>
+  document.dispatchEvent(new KeyboardEvent(type, { code, cancelable: true }));
+
+test.each([
+  ["host", 130, 530, 890, ["3", "7"]],
+  ["guest", 530, 130, 290, ["7", "3"]],
+])(
+  "the %s plays on the left, against a mirrored field",
+  (id, mine, theirs, ballX, scores) => {
+    const { update } = setupMatch(id, {
+      ball: { x: 900, y: 300, vx: 600, vy: 0 },
+      scores: [3, 7],
+      wait: 2.5,
+    });
+    expect(visibleScreens()).toEqual(["#game"]);
+    expect([at("#my-paddle"), at("#other-paddle")]).toEqual([mine, theirs]);
+    expect(at("#my-paddle", "x")).toBeLessThan(at("#other-paddle", "x"));
+    expect([at("#ball", "x"), at("#ball")]).toEqual([ballX, 290]);
+    expect(texts("#court text")).toEqual(scores);
+    expect(message()).toBe("3");
+
+    update([true, true], true);
+    vi.advanceTimersByTime(5000);
+    expect(visibleScreens()).toEqual(["#game"]);
+  },
+);
+
+const menuView = () =>
+  $("#game-menu").hidden
+    ? null
+    : [
+        $("#game-hint").textContent,
+        ...[...$("#game-menu").children].map((el) => el.textContent),
+      ];
+
+test.each([
+  ["host", "You win!", "victory"],
+  ["guest", "You lose", "defeat"],
+])("the %s is asked for a rematch after the result", (id, result, sound) => {
+  const { game, handlers, update, sfx, socket } = setupMatch(id);
+  const ended = (ready = [false, false]) =>
+    update(ready, false, undefined, true);
+  const question = (status: string) => [status, "Rematch", "Lobby"];
+  const mine = id === "host" ? [true, false] : [false, true];
+
+  expect(sfx.startMusic).toHaveBeenLastCalledWith("match");
+  sfx.startMusic.mockClear();
+  sfx.stopMusic.mockClear();
+  game({ scores: [9, 4] });
+  vi.advanceTimersByTime(16);
+  const heard = () =>
+    ["point", "victory", "defeat"].filter((name) => plays(sfx, name));
+  expect(heard()).toEqual(["point"]);
+  sfx.play.mockClear();
+  expect(menuView()).toBeNull();
+  expect(sfx.stopMusic).not.toHaveBeenCalled();
+  game({ scores: [10, 4] });
+  expect(sfx.stopMusic).toHaveBeenCalledOnce();
+  expect(menuView()).toEqual(question(""));
+  ended();
+  vi.advanceTimersByTime(5000);
+  expect(visibleScreens()).toEqual(["#game"]);
+  expect(message()).toBe(result);
+  expect(heard()).toEqual([sound]);
+  expect(plays(sfx, sound)).toBe(1);
+  expect(sfx.startMusic).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe($("#game-confirm"));
+  socket.emit.mockClear();
+  key("keydown", "Escape");
+  key("keydown", "KeyW");
+  expect(document.activeElement).toBe($("#game-cancel"));
+  expect(socket.emit).not.toHaveBeenCalled();
+
+  for (const button of ["#game-confirm", "#game-cancel", "#game-confirm"]) {
+    $(button).dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    expect(document.activeElement).toBe($(button));
+  }
+
+  ended(mine.map((m) => !m));
+  expect(menuView()).toEqual(question("Rematch?"));
+  $("#game-confirm").click();
+  expect(socket.emit).toHaveBeenLastCalledWith("game:rematch", true);
+  ended(mine);
+  expect(menuView()).toEqual(question("Waiting for your opponent..."));
+  expect($<HTMLButtonElement>("#game-confirm").disabled).toBe(true);
+  expect(document.activeElement).toBe($("#game-cancel"));
+
+  update([true, true], true);
+  game({ wait: 3 });
+  expect(sfx.startMusic).toHaveBeenLastCalledWith("match");
+  expect(visibleScreens()).toEqual(["#game"]);
+  expect(menuView()).toBeNull();
+  expect($("#game-hint").textContent).toBe("");
+  expect(texts("#court text")).toEqual(["0", "0"]);
+  expect(message()).toBe("3");
+  key("keydown", "KeyW");
+  expect(socket.emit).toHaveBeenLastCalledWith("game:move", 0, 0);
+
+  game({ scores: [10, 0] });
+  ended();
+  expect($<HTMLButtonElement>("#game-confirm").disabled).toBe(false);
+  $("#game-cancel").click();
+  expect(socket.emit).toHaveBeenLastCalledWith("game:rematch", false);
+  handlers["lobby:closed"]!("Your opponent declined the rematch.");
+  expect(visibleScreens()).toEqual(["#modes"]);
+  expect($("#menu-hint").textContent).toBe(
+    "Your opponent declined the rematch.",
+  );
+  vi.advanceTimersByTime(100);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("every serve counts 3, 2, 1, Go!", () => {
+  const { game } = setupMatch("host", { wait: 3 });
+  const shown = (change: Partial<GameState>) => {
+    game(change);
+    vi.advanceTimersByTime(16);
+    return message();
+  };
+  for (const scores of [
+    [0, 0],
+    [0, 1],
+    [1, 1],
+  ] as [number, number][]) {
+    const count = [3, 2, 1, 0].map((wait) => shown({ scores, wait }));
+    expect(count).toEqual(["3", "2", "1", "Go!"]);
+    vi.advanceTimersByTime(700);
+    expect(message()).toBe("");
+  }
+});
+
+test("ESC opens and closes the player's own menu while the match goes on", () => {
+  const { game, handlers, moves, socket } = setupMatch("guest");
+  expect(menuView()).toBeNull();
+
+  key("keydown", "KeyS");
+  vi.advanceTimersByTime(50);
+  key("keydown", "Escape");
+  expect(menuView()).toEqual(["", "Continue", "Exit"]);
+  expect(document.activeElement).toBe($("#game-confirm"));
+  expect(moves().at(-1)).toBeCloseTo(640);
+  const sent = moves().length;
+  key("keydown", "ArrowDown");
+  expect(document.activeElement).toBe($("#game-cancel"));
+  key("keydown", "KeyW");
+  expect(document.activeElement).toBe($("#game-confirm"));
+  expect(moves()).toHaveLength(sent);
+
+  game({ ball: { x: 300, y: 400, vx: 600, vy: 0 }, scores: [1, 0] });
+  vi.advanceTimersByTime(16);
+  expect(menuView()).toEqual(["", "Continue", "Exit"]);
+  expect(at("#ball", "x")).toBeLessThan(890);
+
+  $("#game-confirm").click();
+  expect(menuView()).toBeNull();
+  expect(document.activeElement).toBe($("#game"));
+  key("keydown", "Escape");
+  key("keydown", "Escape");
+  expect(menuView()).toBeNull();
+
+  key("keydown", "Escape");
+  handlers.connect!();
+  expect(menuView()).toBeNull();
+  expect(document.activeElement).toBe($("#game"));
+
+  key("keydown", "Escape");
+  $("#game-cancel").click();
+  expect(socket.emit).toHaveBeenLastCalledWith("lobby:leave");
+});
+
+test.each<[string, [number, number]]>([
+  ["scored", [1, 0]],
+  ["conceded", [0, 1]],
+])("a %s goal recenters the paddle until a new key press", (_, scores) => {
+  const { game, socket } = setupMatch("host");
+  key("keydown", "KeyW");
+  vi.advanceTimersByTime(100);
+  const center = { y: 400, target: 400 };
+  game({ scores, wait: 3, paddles: [{ y: 390, target: 0 }, center] });
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { code: "KeyW", repeat: true }),
+  );
+  vi.advanceTimersByTime(100);
+  expect([at("#my-paddle"), at("#other-paddle")]).toEqual([330, 330]);
+
+  key("keyup", "KeyW");
+  key("keydown", "KeyW");
+  expect(socket.emit).toHaveBeenLastCalledWith("game:move", 0, 1);
+  vi.advanceTimersByTime(100);
+  expect(at("#my-paddle")).toBeLessThan(330);
+});
+
+test("ESC does nothing under the Connection Lost dialog", () => {
+  const { update } = setupMatch("host");
+  update([true, true], true, 1);
+  vi.advanceTimersByTime(2500);
+  expect(modalView()[0]).toBe(true);
+  key("keydown", "Escape");
+  expect($("#game-menu").hidden).toBe(true);
+});
+
+test("the intro plays music, then the collision, then the fight hit", () => {
+  const { handlers, sfx, update } = setupLobby("host");
+  update([true, true]);
+  sfx.stopMusic.mockClear();
+  update([true, true], true);
+  expect(sfx.startMusic.mock.calls).toEqual([["intro"]]);
+  vi.advanceTimersByTime(1800 + 599);
+  expect(plays(sfx, "clash")).toBe(0);
+  vi.advanceTimersByTime(1);
+  expect([plays(sfx, "clash"), plays(sfx, "fight")]).toEqual([1, 0]);
+  vi.advanceTimersByTime(300);
+  expect([plays(sfx, "clash"), plays(sfx, "fight")]).toEqual([1, 1]);
+  expect(sfx.stopMusic).not.toHaveBeenCalled();
+  handlers["lobby:closed"]!("");
+  expect(sfx.stopMusic).toHaveBeenCalled();
+});
+
+test("cancelling the intro stops its music and sounds", () => {
+  const { sfx, update } = setupLobby("host");
+  update([true, true], true);
+  vi.advanceTimersByTime(2000);
+  sfx.stopMusic.mockClear();
+  update([false]);
+  expect(sfx.stopMusic).toHaveBeenCalled();
+  vi.advanceTimersByTime(5000);
+  expect([plays(sfx, "clash"), plays(sfx, "fight")]).toEqual([0, 0]);
+});
+
+test("the last key held wins, and releasing or losing focus stops the paddle", () => {
+  const { moves } = setupMatch("host");
+  key("keydown", "ArrowDown");
+  key("keydown", "ArrowDown");
+  vi.advanceTimersByTime(100);
+  expect(at("#my-paddle")).toBeGreaterThan(190);
+  key("keydown", "KeyW");
+  key("keyup", "KeyW");
+  expect(moves()).toEqual([800, 0, 800]);
+  key("keyup", "ArrowDown");
+  const stopped = moves().at(-1);
+  expect(stopped).toBeCloseTo(280);
+  vi.advanceTimersByTime(100);
+  expect(at("#my-paddle") + 70).toBeCloseTo(stopped);
+
+  key("keydown", "KeyS");
+  vi.advanceTimersByTime(50);
+  window.dispatchEvent(new Event("blur"));
+  expect(moves().at(-1)).toBeCloseTo(320);
+  key("keyup", "KeyS");
+  expect(moves()).toHaveLength(6);
+});
+
+test("the mouse does not move the paddle, and a reconnect resends its target", () => {
+  const { moves, handlers, socket } = setupMatch("host");
+  for (const type of ["pointerdown", "pointermove", "pointerup"])
+    document.dispatchEvent(new PointerEvent(type, { clientY: 300 }));
+  expect(moves()).toEqual([]);
+
+  socket.connected = false;
+  key("keydown", "KeyS");
+  expect(moves()).toEqual([]);
+  socket.connected = true;
+  handlers.connect!();
+  expect(moves()).toEqual([800]);
+});
+
+test("the ball is predicted, but never more than 0.3 s ahead", () => {
+  const { game } = setupMatch("host");
+  vi.advanceTimersByTime(160);
+  expect(at("#ball", "x")).toBeGreaterThan(590 + 600 * 0.14);
+  expect(at("#ball", "x")).toBeLessThanOrEqual(590 + 600 * 0.16 + 0.01);
+  vi.advanceTimersByTime(2000);
+  expect(at("#ball", "x")).toBeCloseTo(590 + 600 * 0.3);
+  expect(texts("#court text")).toEqual(["0", "0"]);
+
+  game({ ball: { x: 1195, y: 400, vx: 600, vy: 0 } });
+  vi.advanceTimersByTime(500);
+  expect(texts("#court text")).toEqual(["0", "0"]);
+});
+
+test("the prediction bounces off the player's own moved paddle", () => {
+  const { sfx } = setupMatch("host", {
+    ball: { x: 190, y: 300, vx: -600, vy: 0 },
+  });
+  key("keydown", "KeyS");
+  vi.advanceTimersByTime(290);
+  expect(plays(sfx, "hit")).toBe(1);
+  expect(at("#ball", "x")).toBeGreaterThan(70);
+});
+
+test("a correction slides the ball, except after a point", () => {
+  const { game } = setupMatch("host", {
+    ball: { x: 600, y: 400, vx: 0, vy: 0 },
+  });
+  const ball = { x: 600, y: 500, vx: 0, vy: 0 };
+  vi.advanceTimersByTime(32);
+  game({ ball });
+  vi.advanceTimersByTime(16);
+  expect(at("#ball")).toBeGreaterThan(400);
+  expect(at("#ball")).toBeLessThan(480);
+  vi.advanceTimersByTime(80);
+  expect(at("#ball")).toBeCloseTo(490, -1);
+
+  game({ ball: { ...ball, y: 300 }, scores: [1, 0] });
+  vi.advanceTimersByTime(16);
+  expect(at("#ball")).toBe(290);
+});
+
+test("a refresh returns to the match and keeps the invite code", () => {
+  sessionStorage.setItem("pong.session", "token");
+  const { game, update } = setupMatch("host");
+  expect(visibleScreens()).toEqual(["#game"]);
+  game({ scores: [2, 10] });
+  update([false, false]);
+  $("#mask-code").click();
+  expect($("#invite-code").textContent).toBe("048213");
+});
+
+test("leaving the match for the lobby or the menu stops its timers", () => {
+  const { handlers, socket, sfx, update, game } = setupMatch("host");
+  const pings = () =>
+    socket.emit.mock.calls.filter(([event]) => event === "game:ping").length;
+  vi.advanceTimersByTime(2000);
+  expect(pings()).toBe(3);
+  sfx.stopMusic.mockClear();
+  update([false]);
+  expect(sfx.stopMusic).toHaveBeenCalled();
+  expect(visibleScreens()).toEqual(["#lobby"]);
+  vi.advanceTimersByTime(5000);
+  expect(vi.getTimerCount()).toBe(0);
+
+  update([true, true], true);
+  vi.advanceTimersByTime(4500);
+  game();
+  sfx.stopMusic.mockClear();
+  handlers["lobby:closed"]!("");
+  expect(sfx.stopMusic).toHaveBeenCalled();
+  expect(visibleScreens()).toEqual(["#modes"]);
+  vi.advanceTimersByTime(100);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+test("music waits for the first key, and never starts after it was stopped", async () => {
+  const sources: { start: () => void; stop: () => void }[] = [];
+  const param = {
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+    setTargetAtTime() {},
+  };
+  class FakeNode {
+    gain = param;
+    start = vi.fn();
+    stop = vi.fn();
+    connect = (to: unknown) => to;
+  }
+  class FakeSource extends FakeNode {
+    constructor() {
+      super();
+      sources.push(this);
+    }
+  }
+  class FakeContext {
+    currentTime = 0;
+    sampleRate = 8000;
+    destination = new FakeNode();
+    resume = async () => {};
+    startRendering = async () => ({});
+  }
+  vi.stubGlobal("AudioContext", FakeContext);
+  vi.stubGlobal("OfflineAudioContext", FakeContext);
+  vi.stubGlobal("OscillatorNode", FakeNode);
+  vi.stubGlobal("GainNode", FakeNode);
+  vi.stubGlobal("AudioBufferSourceNode", FakeSource);
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  const sfx = createSfx();
+  sfx.startMusic("match");
+  await settle();
+  expect(sources).toHaveLength(0);
+  dispatchEvent(new Event("keydown"));
+  dispatchEvent(new Event("pointerdown"));
+  await settle();
+  expect(sources).toHaveLength(1);
+  expect(sources[0]!.start).toHaveBeenCalledOnce();
+
+  sfx.startMusic("intro");
+  expect(sources[0]!.stop).toHaveBeenCalledOnce();
+  sfx.stopMusic();
+  await settle();
+  expect(sources).toHaveLength(1);
+
+  sfx.startMusic("intro");
+  sfx.startMusic("match");
+  await settle();
+  expect(sources).toHaveLength(2);
 });
